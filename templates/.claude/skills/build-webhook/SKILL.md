@@ -157,6 +157,13 @@ public endpoint that writes to the event store.
 
 ## Step 4a — Submission: the CommandType path
 
+> **skilj 0.4.0:** `Skilj` hands out `command_dispatcher()`,
+> `projection_dispatcher()` and `snapshot_dispatcher()`, but not the
+> `EventBroadcaster`, `EventCache`, `KeyService` or `BlindIndex` the
+> in-process `db::` calls below also take, so such a call can't yet share
+> them with the server's own REST and GraphQL surfaces. Invoke
+> `request-feedback` before building on this path.
+
 ```rust
 let command_type = db::get_command_type(&state.pool, BOUNDED_CONTEXT, "<Command>").await?;
 let payload_json = serde_json::to_string(&payload)?;
@@ -165,13 +172,15 @@ let outcome = db::decide_and_submit_command(
     state.snapshot_dispatcher.as_ref(), &state.event_broadcaster, &state.event_cache,
     &command_type, &payload_json,
     &format!("webhook:<external>"),   // client_id - identifies the source, not a real CommandToken
-    state.encryption_master_key.as_ref(), Utc::now(),
+    None, None,                       // correlation_id, causation_id
+    state.key_service.as_ref(), Utc::now(),
     provider_delivery_id.as_deref(),  // idempotency_key - the provider's own delivery/event id,
                                        // if it sends one; skilj's own idempotency-key mechanism
                                        // (the same one POST /v1/commands/trigger uses) then makes
                                        // a retried delivery return the prior outcome instead of
                                        // re-deciding - use this whenever the provider's retries are
                                        // otherwise indistinguishable from a genuinely new request.
+    None,                             // deadline - only for a command a deadline fires
 ).await?;
 ```
 
@@ -204,23 +213,20 @@ let outcome = db::create_and_insert_external_event(
     None,             // sourceContext - optional, name the specific
                        // provider/integration if more than one feeds
                        // this same EventType
-    Utc::now(), state.encryption_master_key.as_ref(),
+    None, None,       // correlation_id, causation_id
+    provider_delivery_id.as_deref().map(db::ExternalEventDedupe::Key), // dedupe - see below
+    Utc::now(), state.key_service.as_ref(), &state.blind_index,
 ).await?;
 ```
 
-**There is no `dedupe`/`DedupeCursor` parameter on the published
-`skilj-core = "0.0.4"`'s `create_and_insert_external_event`** — it's an
-upstream feature still under "Unreleased" in the skilj repo's own CHANGELOG,
-not yet in any released crate. Don't pass one; the signature above (10
-parameters) is what actually compiles against `0.0.4`. **This means the
-EventType path has no built-in redelivery protection at all right now** — if
-the provider can redeliver the same webhook, use Step 4a instead (its
-idempotency-key mechanism covers this case) rather than accepting silent
-duplicates. Re-check this section against the crate you're actually pinned
-to before relying on it — once `dedupe` ships, it'll only ever be worth
-using for a genuinely partitioned/ordered source (a Kafka-sourced relay, a
+**`dedupe` is how this path recognises a redelivery** (skilj 0.4.0's
+`ExternalEventDedupe`). `Key(id)` takes the provider's own delivery/event id,
+like Step 4a's idempotency key: use it whenever the provider can redeliver
+the same webhook. `Watermark(DedupeCursor { partition_key, sequence })` is
+only for a genuinely partitioned/ordered source (a Kafka-sourced relay, a
 provider with its own strictly-increasing per-stream sequence number), never
-an invented `partition_key`/`sequence` pair.
+an invented `partition_key`/`sequence` pair. With `None`, a redelivered
+webhook is written twice.
 
 The `token` is loaded, not authenticated over HTTP — mint it once (alongside
 the `CommandToken`s already minted in `server.rs`) and remember its `id`;

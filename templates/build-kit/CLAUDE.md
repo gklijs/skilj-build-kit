@@ -116,13 +116,13 @@ from `slice.json`.** Don't invent anything that isn't there.
 underived.** The rule is mechanical, and it's the direct Rust-level
 translation of `idAttribute`:
 
-> Every field with `idAttribute: true` becomes a `TagMapping { key, field }` —
+> Every field with `idAttribute: true` becomes a `TagMapping::new(key, field)` —
 > `key` the field's own name without an `Id`/`_id` suffix (`accountId` →
 > `"account"`), `field` the field's own name in the payload (`account_id` once
 > it's a Rust struct field, matching `schemars`'s derived JSON Schema).
 
-`checkId`/`sessionId` → `TagMapping{key:"check",field:"check_id"}` and
-`TagMapping{key:"session",field:"session_id"}`. Both the `EventType`s an event
+`checkId`/`sessionId` → `TagMapping::new("check", "check_id")` and
+`TagMapping::new("session", "session_id")`. Both the `EventType`s an event
 maps to *and* the `CommandType` that can emit them need the matching tag —
 that symmetry (not the field's mere presence) is what makes `matching_events`
 scoped correctly; see `command-type.md`'s own `matching_events` section.
