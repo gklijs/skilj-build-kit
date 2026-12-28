@@ -8,8 +8,9 @@
 //! the bounded context is only created if it doesn't exist yet.
 //!
 //! **The admin bootstrap below is a shortcut, not the intended production
-//! flow** — it seeds a `Role`/`RoleAccessMapping` directly, the way skilj's
-//! own test suite and `skilj-demo` do. A real deployment doesn't write to
+//! flow** — `skilj::dev::seed_admin` writes an admin `Role` and its grant
+//! straight into the database, the way skilj's own template and
+//! `skilj-demo` do. A real deployment doesn't write to
 //! `roles`/`role_access_mappings` directly; instead a human claims the
 //! once-only bootstrap secret `Skilj::builder(...).build()` prints, to create
 //! the first superadmin, and everything past that happens over the GraphQL
@@ -24,116 +25,83 @@
 //! crash-loop, a redeploy, or an autoscale event all count — leaving admin
 //! rows to accumulate forever and live credentials sitting in `docker logs`.
 //! Set `BOOTSTRAP_ADMIN=1` the *first* time only, note the printed tokens,
-//! and leave it unset for every run after that.
+//! and leave it unset for every run after that. The admin is also the role
+//! startup registration runs as, so a run without it registers no new
+//! types: set `BOOTSTRAP_ADMIN=1` again once after adding a slice's types.
 //!
 //! **Where an automation slice's background worker gets added**: after
 //! `Skilj::builder(...).build()` succeeds below and before `axum::serve(...)`,
 //! `tokio::spawn(...)` each processor your `build-automation` slices add (one
 //! spawn per processor — see `.claude/skills/build-automation/SKILL.md`'s own
-//! `processor.rs` template for the loop body). Each one needs its own
-//! `pool.clone()` plus whatever dispatcher/broadcaster/cache handles it reads
-//! from `skilj`, all already in scope here before `rest`/`graphql` are built.
+//! `processor.rs` template for the loop body). skilj 0.4.0 exposes its
+//! dispatchers (`skilj.command_dispatcher()`, `projection_dispatcher()`,
+//! `snapshot_dispatcher()`), but not its event broadcaster, event cache or
+//! key service, which skilj-core's in-process `db::` submit functions also
+//! take; see that skill for how a processor submits its command.
 
-use chrono::Utc;
 use skilj::Skilj;
-use skilj_core::access_control::{self, AccessLevel, Role, RoleAccessMapping, RoleStatus};
-use skilj_core::bootstrap::ContextCreator;
-use skilj_core::db;
-use skilj_core::event_store::{BoundedContext, BoundedContextStatus};
-use skilj_core::shared::{generate_token_id, generate_token_secret};
 
 const COMMAND_TYPES: &[&str] = &["Deposit", "Withdraw"];
 
+// A `main` returning `Result` prints its error with `Debug`; this prints
+// the message instead.
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> std::process::ExitCode {
+    match run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let database_url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL must be set, e.g. postgres://user:pass@localhost:5432/my_app");
+        .map_err(|_| "DATABASE_URL must be set, e.g. postgres://user:pass@localhost:5432/my_app")?;
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(8080);
 
-    let pool = db::connect(&database_url).await?;
-    db::migrate(&pool).await?;
-
     let bounded_context = my_app::wallet::BOUNDED_CONTEXT;
-    if db::get_bounded_context(&pool, bounded_context).await?.is_none() {
-        db::insert_bounded_context(
-            &pool,
-            &BoundedContext {
-                name: bounded_context.to_string(),
-                status: BoundedContextStatus::Active,
-                created_at: Utc::now(),
-                created_by: ContextCreator::SystemCreator,
-                template: None,
-            },
-        )
-        .await?;
-        println!("created bounded context {bounded_context:?}");
-    }
-
     let bootstrap_admin = std::env::var("BOOTSTRAP_ADMIN").ok().as_deref() == Some("1");
-    let external_subject = format!("my-app-admin-{}", generate_token_id());
 
-    if bootstrap_admin {
-        let role = Role {
-            id: generate_token_id(),
-            external_subject: external_subject.clone(),
-            name: "my_app admin".into(),
-            superadmin: false,
-            status: RoleStatus::Active,
-            created_at: Utc::now(),
-            revoked_at: None,
-        };
-        db::insert_role(&pool, &role).await?;
-
-        let bc = db::get_bounded_context(&pool, bounded_context)
-            .await?
-            .expect("just ensured it exists above");
-        let mapping = RoleAccessMapping {
-            role: role.clone(),
-            bounded_context: bc,
-            level: AccessLevel::Admin,
-            can_read_sensitive: false,
-            scope: None,
-            status: RoleStatus::Active,
-            created_at: Utc::now(),
-            revoked_at: None,
-        };
-        db::insert_role_access_mapping(&pool, &mapping).await?;
-
-        println!("\ncommand tokens (send as `authorization: Bearer <id>.<secret>`):");
-        for command_type_name in COMMAND_TYPES {
-            let command_type = db::get_command_type(&pool, bounded_context, command_type_name)
-                .await?
-                .unwrap_or_else(|| {
-                    panic!("{bounded_context}/{command_type_name} should have just been registered")
-                });
-            let token = access_control::create_command_token(
-                &mapping,
-                &command_type,
-                generate_token_id(),
-                generate_token_secret(),
-                None, // scope - unscoped, this bootstrap mints an org-wide admin token
-                Utc::now(),
-            )?;
-            db::insert_command_token(&pool, &token).await?;
-            println!("  {bounded_context}/{command_type_name}: {}.{}", token.id, token.secret);
-        }
+    // Creates the bounded context if it doesn't exist yet, and an admin
+    // Role with access to it - see this file's own top doc comment.
+    let admin = if bootstrap_admin {
+        Some(skilj::dev::seed_admin(&database_url, "my_app admin", &[bounded_context]).await?)
     } else {
+        None
+    };
+
+    let mut builder = my_app::register(Skilj::builder(database_url));
+    if let Some(admin) = &admin {
+        builder = builder.reconciliation_role(admin.external_subject());
+    }
+    let (skilj, report) = builder.build().await?;
+    println!("reconciliation: registered {:?}", report.registered);
+    if !report.skipped_no_access.is_empty() {
         println!(
-            "\nBOOTSTRAP_ADMIN not set — skipping admin role/token minting. \
-             Set BOOTSTRAP_ADMIN=1 on first boot only to print fresh command tokens."
+            "reconciliation: skipped, no access yet: {:?}",
+            report.skipped_no_access
         );
     }
 
-    let (skilj, report) = my_app::register(Skilj::builder(database_url))
-        .reconciliation_role(external_subject)
-        .build()
-        .await?;
-    println!("reconciliation: registered {:?}", report.registered);
-    if !report.skipped_no_access.is_empty() {
-        println!("reconciliation: skipped, no access yet: {:?}", report.skipped_no_access);
+    if let Some(admin) = admin {
+        println!("\ncommand tokens (send as `authorization: Bearer <id>.<secret>`):");
+        for command_type_name in COMMAND_TYPES {
+            let token = admin
+                .create_command_token(bounded_context, command_type_name)
+                .await?;
+            println!("  {bounded_context}/{command_type_name}: {token}");
+        }
+        admin.close().await;
+    } else {
+        println!(
+            "\nBOOTSTRAP_ADMIN not set — skipping admin role/token minting and type registration. \
+             Set BOOTSTRAP_ADMIN=1 on first boot, and once after adding new types."
+        );
     }
 
     // Automation-slice processors get spawned here, after `skilj` exists and
@@ -148,10 +116,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let example_payload = serde_json::json!({ "payload": { "wallet_id": "w1", "amount": 100 } });
     println!("\nexample - deposit into wallet \"w1\":");
-    println!("  curl -H 'authorization: Bearer <Deposit token>' -H 'content-type: application/json' \\");
+    println!(
+        "  curl -H 'authorization: Bearer <Deposit token>' -H 'content-type: application/json' \\"
+    );
     println!("       -d '{}' \\", example_payload);
     println!("       http://localhost:{port}/v1/commands/trigger");
 
-    axum::serve(listener, app).await?;
+    // On Ctrl-C or SIGTERM (what `docker stop` sends): stop taking requests
+    // and finish the ones in flight, then let skilj's background work finish
+    // what it's doing and close its connections.
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    let report = skilj.shutdown(std::time::Duration::from_secs(10)).await;
+    if !report.aborted.is_empty() {
+        println!("shutdown: aborted after the timeout: {:?}", report.aborted);
+    }
     Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to listen for Ctrl-C");
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to listen for SIGTERM")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
 }

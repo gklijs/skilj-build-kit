@@ -33,10 +33,7 @@ use skilj_core::shared::{CommandDecision, EventSpec, TagMapping};
 pub const BOUNDED_CONTEXT: &str = "wallet";
 
 fn wallet_tag() -> Vec<TagMapping> {
-    vec![TagMapping {
-        key: "wallet".into(),
-        field: "wallet_id".into(),
-    }]
+    vec![TagMapping::new("wallet", "wallet_id")]
 }
 
 // --- events ---
@@ -103,10 +100,12 @@ impl BoundedContextEvent for WalletEvent {
 /// `Withdraw::decide`'s own insufficient-funds check then reads correctly
 /// instead of off a corrupted number.
 fn balance_of(matching_events: &[WalletEvent]) -> i64 {
-    matching_events.iter().fold(0i64, |balance, event| match event {
-        WalletEvent::Deposited(p) => balance.saturating_add(p.amount),
-        WalletEvent::Withdrawn(p) => balance.saturating_sub(p.amount),
-    })
+    matching_events
+        .iter()
+        .fold(0i64, |balance, event| match event {
+            WalletEvent::Deposited(p) => balance.saturating_add(p.amount),
+            WalletEvent::Withdrawn(p) => balance.saturating_sub(p.amount),
+        })
 }
 
 // --- commands ---
