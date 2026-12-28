@@ -179,9 +179,9 @@ Field translation identical to Step 2's table.
 underived.**
 
 > Every field with `idAttribute: true` becomes
-> `TagMapping { key: "<name without the Id suffix>", field: "<field name>" }`.
+> `TagMapping::new("<name without the Id suffix>", "<field name>")`.
 
-`checkId` → `TagMapping{key:"check", field:"check_id"}`. **Both** the
+`checkId` → `TagMapping::new("check", "check_id")`. **Both** the
 `EventType` and the `CommandType` that can emit it need matching tags — that's
 what makes `decide()`'s own `matching_events` scoped correctly (see
 `command-type.md`'s own `matching_events` section).
@@ -380,7 +380,7 @@ runtime, as `matching_events` silently scoped to the wrong (or no) events.
 #[test]
 fn <command>_tags_on_<field_without_id_suffix>() {
     let tags = <Command>::tag_mappings();
-    assert_eq!(tags, vec![TagMapping { key: "<name>".into(), field: "<field>_id".into() }]);
+    assert_eq!(tags, vec![TagMapping::new("<name>", "<field>_id")]);
     // and, if this element has more than one idAttribute: true field,
     // every one of them appears here too - see .build-kit/CLAUDE.md's
     // own multi-tag note.

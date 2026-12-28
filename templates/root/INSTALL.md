@@ -36,8 +36,9 @@ BOOTSTRAP_ADMIN=1 cargo run --bin server
 
 `db::migrate` runs automatically on every boot — there's no separate
 `fact.setup`-style alias to remember, unlike some other Build-Kits' stores.
-The first boot creates the `wallet` bounded context. `BOOTSTRAP_ADMIN=1` (this
-first run only — leave it unset after) additionally mints an admin `Role` and
+The first boot, with `BOOTSTRAP_ADMIN=1` (leave it unset after, except once
+after adding new types, which are only registered on a bootstrap run), creates
+the `wallet` bounded context, mints an admin `Role` and
 prints a `CommandToken` for each of `Deposit`/`Withdraw` — use one to confirm
 the server actually works before starting your first real slice:
 
@@ -49,7 +50,7 @@ curl -H 'authorization: Bearer <id>.<secret>' -H 'content-type: application/json
 
 **The bootstrap in `server.rs` is a shortcut, not the intended production
 flow** — see its own doc comment, and `docs/architecture.md` §5/§6 in the
-[skilj repository](https://codeberg.org/gklijs/SklilJ) for the real bootstrap
+[skilj repository](https://github.com/gklijs/SkilJ) for the real bootstrap
 secret / superadmin / GraphQL admin console flow, and for wiring a real
 `identity_provider` so GraphQL's Role-based auth (not just the REST command
 tokens this scaffold sets up) actually works.

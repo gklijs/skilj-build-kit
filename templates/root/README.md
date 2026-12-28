@@ -1,7 +1,7 @@
 # my_app
 
-A working [skilj](https://codeberg.org/gklijs/SklilJ) app, scaffolded by
-[skilj-build-kit](https://codeberg.org/gklijs/skilj-build-kit) for
+A working [skilj](https://github.com/gklijs/SkilJ) app, scaffolded by
+[skilj-build-kit](https://github.com/gklijs/skilj-build-kit) for
 [eventmodelers.ai](https://eventmodelers.ai). `skilj` is a Rust library for
 building event-sourced applications backed by Postgres — Dynamic Consistency
 Boundaries (DCB) instead of classic aggregate-per-stream, GraphQL and REST
@@ -20,7 +20,8 @@ against. Delete it once you have your own.
 export DATABASE_URL=postgres://user:pass@localhost:5432/my_app
 BOOTSTRAP_ADMIN=1 cargo run --bin server   # first run only — mints admin
                                             # credentials and prints them once
-cargo run --bin server                     # every run after that
+cargo run --bin server                     # every run after that (set BOOTSTRAP_ADMIN=1
+                                           # again once after adding new types)
 ```
 
 ## Docker
@@ -55,6 +56,6 @@ instead.
   than re-teach.
 - `src/bin/server.rs` — the bootstrap shown here is a shortcut (seeds a `Role`
   directly), not the intended production flow. See
-  [`docs/architecture.md` §5/§6](https://codeberg.org/gklijs/SklilJ/src/branch/main/docs/architecture.md)
+  [`docs/architecture.md` §5/§6](https://github.com/gklijs/SkilJ/blob/v0.4.0/docs/architecture.md)
   in the skilj repository for the real bootstrap secret / superadmin /
   GraphQL admin console flow.

@@ -142,6 +142,13 @@ Use `/build-webhook`.
 **File:** `src/<context_snake_case>.rs`, appended (or a `processor.rs` module
 alongside it if the loop body is long).
 
+> **skilj 0.4.0:** `Skilj` hands out `command_dispatcher()`,
+> `projection_dispatcher()` and `snapshot_dispatcher()`, but not the
+> `EventBroadcaster`, `EventCache`, `KeyService` or `BlindIndex` the
+> in-process `db::` calls below also take, so such a call can't yet share
+> them with the server's own REST and GraphQL surfaces. Invoke
+> `request-feedback` before building on this path.
+
 ```rust
 use futures::stream::{FuturesUnordered, StreamExt};   // add `futures` to Cargo.toml
 
@@ -220,9 +227,14 @@ async fn process_one(pool: &Pool, item: QueueItem) -> Result<(), ()> {
         }
     };
 
+    // See the skilj 0.4.0 note above this template for the handles.
     match db::decide_and_submit_command(
         pool, /* dispatchers, broadcaster, cache */, &command_type,
-        &payload_json, &format!("automation:<slice>"), None, Utc::now(), None,
+        &payload_json, &format!("automation:<slice>"),
+        None, None,              // correlation_id, causation_id
+        /* key_service */, Utc::now(),
+        None,                    // idempotency_key
+        None,                    // deadline
     ).await {
         Ok(SubmitCommandOutcome::Rejected { reason, .. }) => {
             // Not a failure to retry - decide() looked at the mapped
