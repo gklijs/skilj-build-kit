@@ -13,7 +13,9 @@ description: >
   context, IdP/access-control/RoleAccessMapping setup, the GraphQL/REST
   wire contract itself, skilj-tui usage, or the cross-instance/inspector
   internals - those are skilj's own implementation, not the plugin API
-  this skill covers.
+  this skill covers. A uniqueness rule (an email address registered once)
+  is the `skilj-uniqueness` skill; a file, document or anything else too
+  large for a payload is the `skilj-large-payloads` skill.
 ---
 
 # skilj
@@ -41,12 +43,31 @@ A command's own `decide()` never writes anything directly - it returns
 which events to append (or a rejection); skilj appends them, and any
 projection consuming that event type folds it in afterward.
 
+**A value that must be unique** (an email address, a username) is a
+command whose consistency query reads earlier claims of the value - and,
+when the value is personal data, a blind tag (`BlindTag`,
+`TagMapping::blind`) so it is only ever stored as a keyed hash. Use the
+`skilj-uniqueness` skill for that; don't tag a sensitive field plainly or
+hash it by hand.
+
+**A document, image or other large value** doesn't go in a payload, which
+is refused above 256 KiB by default. Use the `skilj-large-payloads` skill: a
+blob field holds a reference to the bytes. A type's `blob_fields()` is
+declared next to `sensitive_fields()`.
+
 There is a fourth plugin type, `Snapshot` - an optional accelerator for
 `decide()` against a large per-entity history, its own trait with its
-own registration and inspection endpoint - but it's a distinct,
-narrower concept, not part of this decision tree, and out of scope for
-this skill; see `docs/architecture.md`'s `Snapshot` section if that's
-what you're looking for.
+own registration and inspection endpoint. It isn't part of this decision
+tree: a command uses one through a snapshot item in its consistency
+query (see `references/command-type.md`, "snapshot items"), and
+`docs/architecture.md` §202 has the design.
+
+**Who may see or do it** is declared on the type too: `owner_tag_key`
+for tenants sharing a bounded context and `private_fields` for a field
+only some readers see (`references/event-type.md`), a projection's
+`REQUIRES_CAPABILITY` (`references/projection.md`), and a command that
+waits for an approver (`references/command-type.md`, "Commands that need
+approval").
 
 ## The three traits, at a glance
 
@@ -87,9 +108,10 @@ impl EventType for MoneyDeposited {
 ```
 
 Real, complete example (all three types, one bounded context):
-`skilj-demo/src/banking.rs`. Read it before writing your first type -
-every reference file below excerpts from it rather than inventing a
-separate example, so it's worth having open already.
+`skilj-demo/src/banking.rs`. Every reference file below excerpts from it
+rather than inventing a separate example. A project generated from
+skilj-template has the same shape in its own `src/wallet.rs`, with tests
+in `tests/wallet_fixture.rs`: read that one instead.
 
 ## Registration in one line
 
@@ -104,6 +126,75 @@ const you define per type. Full detail, including manual (non-macro)
 registration and what happens with no bounded-context module at all:
 [references/registration.md](references/registration.md).
 
+## When an event was wrong
+
+Events are immutable, so a wrong one stays in the journal and a later event says
+it's no longer endorsed. Opt in with `.retractions()` on the bounded context
+(`.retractions_owned_by(tag)` where event types declare an `owner_tag_key`), then
+a decision emits `skilj::retraction::retract(position, ground, reason)`, or
+`corrected(position, ground, reason, [replacement])` for both in one append. The
+store copies the retracted event's tags onto the retraction, so every query that
+found the original finds it too.
+
+Use `type Event = Retractable<MyEvent>` to get positions and tags, and
+`standing(events)` for what's still endorsed. Don't use `.latest()` on a query
+folding this way: `claim_query` reads every match, as this needs. A position is
+the caller's to choose, so check in `decide()` that it's one this command may
+touch, as `skilj-demo/tests/expenses.rs` does.
+
+What happens to what you've already built on the wrong event:
+
+- **Snapshots:** nothing to do. The store keeps retracted events out of their
+  state. `build()` refuses `CommandType::snapshot()` next to retractions.
+- **Projections:** not recomputed. One that should reflect it lists
+  `RETRACTED_EVENT_TYPE` in `consumed_event_types`, folds `Retractable` events,
+  and keeps enough in its state to take a contribution out. A projection that
+  doesn't consume it keeps the contribution, silently. The expense report total
+  in `skilj-demo/tests/expenses.rs` is the pattern to copy.
+- **Deadlines and routes:** not undone. A deadline still fires, so its target
+  should read `standing` and refuse. A route's delivery stands, and a replay
+  delivers a retracted event too. To cancel a deadline, emit a domain event next
+  to the retraction: `CancelDeadline` can't get tags from a retraction.
+
+Under investigation rather than wrong? `.doubts()` adds `doubt(position, reason)`
+and `lift_doubt(position, reason)`; a retraction or correction ends a doubt without
+a lift. It's only a marker: the event still counts, snapshots don't change, and a
+decision that cares lists `DOUBT_EVENT_TYPES` in its query and reads `open_doubts`.
+`build()` refuses `CommandType::snapshot()` next to it. Design: §236.
+
+In a `.skilj.toml`: `retractions = true`, `doubts = true`, and `retractable = true`
+on the command, which hands its `decide_*` `Retractable` events (see
+`skilj-demo/tests/seats.rs`). `inspectEvent` answers `retractedBy` and `doubtedBy`
+for tools; `queryEvents` and `GET /v1/events` take `upToSequence` to read as of a
+sequence, and a projection type's `asOfSequence` says what an answer reflects (§237).
+
+A dossier, legal basis or source goes in the correction command's payload, which
+the retraction's `causation_id` leads to; `reason` is stored in the clear. An
+occurrence time is a domain field, `occurred_at` by convention. A retraction
+erases nothing: that's `forgetSubject`. Full design: docs/architecture.md §235.
+
+## Testing your `decide()`/`project()`
+
+Once a `CommandType`/`Projection` is written, test its own logic with
+`skilj-test-fixture` - given/when/then against `decide()`/`project()`
+directly, no database, no HTTP:
+
+```rust
+use skilj_test_fixture::command::GivenEvents;
+
+GivenEvents::<WithdrawMoney>::new()
+    .event(BankingEvent::MoneyDeposited(MoneyDepositedPayload { account_id: "a".into(), amount: 100 }))
+    .when(WithdrawMoneyPayload { account_id: "a".into(), amount: 150 })
+    .then_rejected("insufficient_funds");
+```
+
+`skilj_test_fixture::projection::GivenEvents` is the `Projection`
+counterpart (`.then_state(expected)`). See `skilj-demo/tests/
+banking_fixture.rs` for a complete worked example, and
+docs/architecture.md §45 for what this deliberately does and doesn't
+replace - it's a complement to a real Postgres-backed integration test
+(`skilj-demo/tests/banking.rs`), not a substitute for one.
+
 ## If a registration or a submission gets rejected
 
 Don't guess at the cause - [references/common-mistakes.md](references/common-mistakes.md)
@@ -115,7 +206,8 @@ each with what actually causes it and the fix, taken directly from
 ## What this skill does not cover
 
 Creating a bounded context itself (`AddBoundedContext`, superadmin/
-access-control setup), the GraphQL/REST wire contracts, `skilj-tui`,
-and anything under `skilj-core`/`skilj-graphql`/`skilj-rest`'s own
-internals - those aren't the plugin API a consuming application touches.
-`docs/architecture.md` is the real reference for all of that.
+access-control setup) is the `skilj-bootstrap` skill. The GraphQL/REST
+wire contracts, `skilj-tui`, and anything under `skilj-core`/
+`skilj-graphql`/`skilj-rest`'s own internals aren't the plugin API a
+consuming application touches: `docs/authorization.md`,
+`docs/rest-event-reading.md` and `docs/deployment.md` describe them.
