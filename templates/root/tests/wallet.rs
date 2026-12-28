@@ -20,7 +20,10 @@ use skilj_core::shared::{CommandDecision, TagMapping};
 
 #[test]
 fn deposit_of_a_positive_amount_is_accepted() {
-    let payload = DepositPayload { wallet_id: "w1".into(), amount: 100 };
+    let payload = DepositPayload {
+        wallet_id: "w1".into(),
+        amount: 100,
+    };
     let decision = Deposit::decide(&payload, &[]);
     assert!(matches!(decision, CommandDecision::Accepted { events } if events.len() == 1));
 }
@@ -28,9 +31,14 @@ fn deposit_of_a_positive_amount_is_accepted() {
 #[test]
 fn deposit_of_a_non_positive_amount_is_rejected() {
     for amount in [0, -1] {
-        let payload = DepositPayload { wallet_id: "w1".into(), amount };
+        let payload = DepositPayload {
+            wallet_id: "w1".into(),
+            amount,
+        };
         let decision = Deposit::decide(&payload, &[]);
-        assert!(matches!(decision, CommandDecision::Rejected { kind, .. } if kind == "invalid_amount"));
+        assert!(
+            matches!(decision, CommandDecision::Rejected { kind, .. } if kind == "invalid_amount")
+        );
     }
 }
 
@@ -39,27 +47,49 @@ fn deposit_of_a_non_positive_amount_is_rejected() {
 #[test]
 fn withdraw_of_a_non_positive_amount_is_rejected() {
     for amount in [0, -1] {
-        let payload = WithdrawPayload { wallet_id: "w1".into(), amount };
+        let payload = WithdrawPayload {
+            wallet_id: "w1".into(),
+            amount,
+        };
         let decision = Withdraw::decide(&payload, &[]);
-        assert!(matches!(decision, CommandDecision::Rejected { kind, .. } if kind == "invalid_amount"));
+        assert!(
+            matches!(decision, CommandDecision::Rejected { kind, .. } if kind == "invalid_amount")
+        );
     }
 }
 
 #[test]
 fn withdraw_more_than_the_folded_balance_is_rejected_insufficient_funds() {
-    let matching_events = vec![WalletEvent::Deposited(DepositedPayload { wallet_id: "w1".into(), amount: 50 })];
-    let payload = WithdrawPayload { wallet_id: "w1".into(), amount: 100 };
+    let matching_events = vec![WalletEvent::Deposited(DepositedPayload {
+        wallet_id: "w1".into(),
+        amount: 50,
+    })];
+    let payload = WithdrawPayload {
+        wallet_id: "w1".into(),
+        amount: 100,
+    };
     let decision = Withdraw::decide(&payload, &matching_events);
-    assert!(matches!(decision, CommandDecision::Rejected { kind, .. } if kind == "insufficient_funds"));
+    assert!(
+        matches!(decision, CommandDecision::Rejected { kind, .. } if kind == "insufficient_funds")
+    );
 }
 
 #[test]
 fn withdraw_up_to_the_folded_balance_is_accepted() {
     let matching_events = vec![
-        WalletEvent::Deposited(DepositedPayload { wallet_id: "w1".into(), amount: 100 }),
-        WalletEvent::Withdrawn(WithdrawnPayload { wallet_id: "w1".into(), amount: 30 }),
+        WalletEvent::Deposited(DepositedPayload {
+            wallet_id: "w1".into(),
+            amount: 100,
+        }),
+        WalletEvent::Withdrawn(WithdrawnPayload {
+            wallet_id: "w1".into(),
+            amount: 30,
+        }),
     ];
-    let payload = WithdrawPayload { wallet_id: "w1".into(), amount: 70 };
+    let payload = WithdrawPayload {
+        wallet_id: "w1".into(),
+        amount: 70,
+    };
     let decision = Withdraw::decide(&payload, &matching_events);
     assert!(matches!(decision, CommandDecision::Accepted { events } if events.len() == 1));
 }
@@ -71,7 +101,7 @@ fn withdraw_up_to_the_folded_balance_is_accepted() {
 // scoping at runtime.
 
 fn wallet_tag() -> Vec<TagMapping> {
-    vec![TagMapping { key: "wallet".into(), field: "wallet_id".into() }]
+    vec![TagMapping::new("wallet", "wallet_id")]
 }
 
 #[test]
