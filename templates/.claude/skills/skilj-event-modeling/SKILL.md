@@ -93,6 +93,19 @@ Don't ask this before an event and its triggering command are both
 named - tags describe a relationship between a command's own decision
 and prior events, so there has to be a decision to talk about first.
 
+When a rule is "this value is unique" and the value is personal data (an
+email address, a phone number, a national id), mark that tag **blind**
+in the summary and note whether forgetting the person should free the
+value or keep it taken - see "Uniqueness on personal data" in the
+reference; the `skilj-uniqueness` skill implements it.
+
+Ask how a wrong value gets fixed. A mistake is a retraction and the right event
+in one decision (`skilj::retraction`, `docs/architecture.md` §235), not a domain
+change event; note in the summary which events can be retracted and which
+projections then have to take the contribution out (snapshots need nothing). Ask
+too whether a value can be under investigation without being known wrong, which
+is doubt (`docs/architecture.md` §236), and whether a decision should act on that.
+
 ## Producing the summary
 
 Once a handful of events/commands are named with real accept/reject
@@ -101,6 +114,11 @@ conditions and tag candidates, write the structured summary (see
 exact shape) to a file and show it to the domain expert - not as a final
 answer, as something to react to. Expect corrections; that's the point
 of writing it down before Rust exists to make changing it expensive.
+
+If the team models with Event Modeling HCL (`.em.hcl` files, `emhcl`, or the
+event-modeling-hcl plugin), also write the summary as an `.em.hcl` model,
+following [references/emhcl.md](references/emhcl.md): it then validates,
+renders as a diagram, and imports straight into a `.skilj.toml`.
 
 Leave genuinely undecided things as open questions in the document
 rather than guessing - a domain expert correcting a stated assumption is
@@ -137,5 +155,5 @@ same underlying discipline):
 - **The "single aggregate" trap** - specific to this skill, not
   borrowed: resist the urge to force every event onto one "owning"
   entity the way classic aggregate-based modeling would. Ask the DCB
-  question (§3 above) honestly for each event, even when an aggregate-ID
+  question ([§3](https://github.com/gklijs/SkilJ/blob/v0.4.0/docs/architecture.md#crate-module-structure) above) honestly for each event, even when an aggregate-ID
   habit suggests there's only one obvious tag.
