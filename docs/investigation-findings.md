@@ -11,7 +11,7 @@ before this repo existed and before a real `slice.json` schema had been found.
 
 > **Section numbers below are a point-in-time citation, not a stable
 > address.** Every `architecture.md §NN` reference in this document names the
-> section as it stood in `gklijs/SklilJ` commit `4b5b834` (see "Sources
+> section as it stood in `gklijs/SkilJ` commit `4b5b834` (see "Sources
 > read" below) — the upstream doc has since deleted and renumbered that
 > section (as of upstream commit `87db8fe`, `§41` now names the unrelated
 > `skilj-amqp` bridge). Don't follow a live upstream link by number; if you
@@ -34,7 +34,7 @@ before this repo existed and before a real `slice.json` schema had been found.
   data. Fetched and read in full. **This is the first real `slice.json`-shaped schema
   found anywhere in this investigation** — every prior source (including this
   project's own prior architecture-doc entry) only described the shape in prose.
-- `gklijs/SklilJ` (already checked out locally at `/home/gklijs/projects/skilj`,
+- `gklijs/SkilJ` (already checked out locally at `/home/gklijs/projects/skilj`,
   commit `4b5b834`) — `.claude/skills/skilj/references/*`,
   `.claude/skills/skilj-event-modeling/references/dcb-tags.md`,
   `templates/skilj-template/` in full, `docs/architecture.md` §41.

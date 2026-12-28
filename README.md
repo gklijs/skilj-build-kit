@@ -1,13 +1,13 @@
 # Build kit: Rust · skilj
 
 Turns slices from an [eventmodelers.ai](https://eventmodelers.ai) board into
-Rust code, using **event sourcing on [`skilj`](https://codeberg.org/gklijs/SklilJ)**
+Rust code, using **event sourcing on [`skilj`](https://github.com/gklijs/SkilJ)**
 — Postgres-backed, Dynamic Consistency Boundaries (DCB) instead of classic
 aggregate-per-stream, GraphQL and REST surfaces built in.
 
 ```
 npx @eventmodelers/cli init --stack skilj \
-  --git https://codeberg.org/gklijs/skilj-build-kit
+  --git https://github.com/gklijs/skilj-build-kit
 ```
 
 ## What it installs
@@ -15,7 +15,7 @@ npx @eventmodelers/cli init --stack skilj \
 | | |
 |---|---|
 | `.claude/skills/build-*` | four skills: state-change, state-view, automation, webhook |
-| `.claude/skills/skilj`, `skilj-event-modeling` | skilj's own reference skills, vendored — see "Keeping the vendored skills in sync" below |
+| `.claude/skills/skilj`, `skilj-event-modeling`, `skilj-bootstrap`, `skilj-uniqueness`, `skilj-large-payloads`, `skilj-temporal` | skilj 0.4.0's own agent guides, vendored — see "Keeping the vendored skills in sync" below |
 | `.build-kit/CLAUDE.md` | the blueprint — "how we build things here" |
 | `.build-kit/AGENTS.md` | seeded lessons, read before every slice |
 | `.build-kit/lib/*.md` | the ralph loop prompts |
@@ -104,13 +104,17 @@ content was written, not just a design rationale after the fact:
 
 ## Keeping the vendored skills in sync
 
-`.claude/skills/skilj/` and `.claude/skills/skilj-event-modeling/` are copied
-from [the skilj repository](https://codeberg.org/gklijs/SklilJ) at a point in
-time, not a live reference — this kit needs to be self-contained for a
-scaffolded project to work without a second, separately-installed skill
-package. If skilj's own plugin API changes in a way that affects
-`tag_mappings`/`sensitive_fields`/registration, re-copy those two directories
-here and re-check every `build-*` skill's own references against the update.
+The six `skilj*` directories under `.claude/skills/` are copied from
+[skilj v0.4.0's `skilj/agent-guides/`](https://github.com/gklijs/SkilJ/tree/v0.4.0/skilj/agent-guides),
+the release `templates/root/Cargo.toml` pins, not a live reference — this kit
+needs to be self-contained for a scaffolded project to work without a second,
+separately-installed skill package. If skilj's own plugin API changes in a way that affects
+`tag_mappings`/`sensitive_fields`/registration, re-copy those six directories
+here, pin `templates/root/Cargo.toml` to the same release, and re-check every
+`build-*` skill's own references against the update. Two links in
+`skilj-event-modeling` pointed into the skilj repository's own layout
+(`../../../docs/architecture.md`); they are pinned to that release's
+`docs/architecture.md` on GitHub here.
 
 **Known local divergence from upstream**: `skilj/references/projection.md`'s
 own `AccountBalance` example uses `saturating_add`/`saturating_sub` instead

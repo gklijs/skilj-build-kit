@@ -3,7 +3,7 @@
 # Multi-stage build producing a genuinely `FROM scratch` final image — no OS,
 # no shell, no package manager, nothing beyond the statically-linked `server`
 # binary and a CA bundle. Lifted from skilj-template's own Dockerfile
-# (codeberg.org/gklijs/SklilJ) — same reasoning applies unchanged.
+# (github.com/gklijs/SkilJ) — same reasoning applies unchanged.
 
 FROM rust:1-alpine AS builder
 # Alpine's own musl toolchain builds `ring`'s C/asm shims natively during
